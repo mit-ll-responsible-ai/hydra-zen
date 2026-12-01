@@ -153,6 +153,24 @@ def test_convert_sequence_on_various_inputs():
     )
 
 
+def test_namedtuple_coercion_with_following_annotations():
+    @coerce_sequences
+    def f(a: MyNamedTuple, b: MyNamedTuple2, c: int):
+        return a, b, c
+
+    expected = (MyNamedTuple(1, "a"), MyNamedTuple2(2, 3, 4), 5)
+    assert f([1, "a"], [2, 3, 4], 5) == expected  # type: ignore
+    assert f(a=[1, "a"], b=[2, 3, 4], c=5) == expected  # type: ignore
+
+    @coerce_sequences
+    def g(a: MyNamedTuple, b: MyNamedTuple2):
+        return a, b
+
+    expected_g = (MyNamedTuple(1, "a"), MyNamedTuple2(2, 3, 4))
+    assert g([1, "a"], [2, 3, 4]) == expected_g  # type: ignore
+    assert g(a=[1, "a"], b=[2, 3, 4]) == expected_g  # type: ignore
+
+
 def test_convert_sequences_on_class():
     @coerce_sequences
     class AClass:

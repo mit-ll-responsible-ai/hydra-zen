@@ -6,6 +6,7 @@ from collections import deque
 from collections.abc import Sequence
 from functools import wraps
 from typing import (
+    Any,
     Callable,
     NamedTuple,
     TypeVar,
@@ -169,8 +170,8 @@ def coerce_sequences(obj: _T) -> _T:
                 pass
             elif _is_namedtuple_type(annotation):
 
-                def _unpack(x):
-                    return annotation(*x)
+                def _unpack(x: Any, _nt: Any = annotation) -> Any:
+                    return _nt(*x)
 
                 caster = _unpack
             else:  # pragma: no cover
