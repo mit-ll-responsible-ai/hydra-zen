@@ -51,6 +51,18 @@ def test_type_passes_valid_type(target_type, value):
 
 
 @pytest.mark.usefixtures("cleandir")
+def test_launch_does_not_mutate_overrides():
+    Conf = make_config(first=0, second=0)
+    base = ["first=1"]
+
+    launch(Conf, instantiate, base, second=2, version_base=None)
+    assert base == ["first=1"]
+
+    job = launch(Conf, instantiate, base, version_base=None)
+    assert job.return_value == {"first": 1, "second": 0}
+
+
+@pytest.mark.usefixtures("cleandir")
 @settings(max_examples=10, deadline=None)
 @given(
     none_=st.none(),

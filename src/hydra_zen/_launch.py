@@ -455,7 +455,7 @@ def launch(
         overrides = _process_dict_overrides(overrides)
 
     override_kwargs_list = _process_dict_overrides(override_kwargs)
-    overrides += override_kwargs_list
+    overrides = [*overrides, *override_kwargs_list]
 
     # Initializes Hydra and add the config_path to the config search path
     with initialize(
