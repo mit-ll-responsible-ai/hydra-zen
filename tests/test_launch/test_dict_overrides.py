@@ -7,7 +7,7 @@ from pathlib import Path
 import hypothesis.strategies as st
 import pytest
 from hypothesis import given, settings
-from omegaconf import ListConfig
+from omegaconf import ListConfig, OmegaConf
 
 from hydra_zen import (
     hydra_list,
@@ -222,3 +222,36 @@ def test_overrides_yaml(
                 assert val == str(mrun[i]).strip().replace(" ", "")
             else:
                 assert val == str(override_val).strip().replace(" ", "")
+
+
+@pytest.mark.usefixtures("cleandir")
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (multirun([None, 1]), [None, 1]),
+        (multirun([hydra_list([None, 1]), hydra_list([2])]), [[None, 1], [2]]),
+        (hydra_list([None, "None"]), [None, "None"]),
+        ({"a": None, "b": "c d", "e": [1, {"f": True}]},) * 2,
+        (multirun([{"a": 1}, {"a": "b"}]), [{"a": 1}, {"a": "b"}]),
+        (hydra_list(["C:\\new", "it's", "a\nb"]),) * 2,
+        ({"a": "C:\\new"},) * 2,
+        ({"a:b": 1, "c d": 2, " e": 3, "f,g=h": {"{i}\\": 4}},) * 2,
+        ({2: "a", True: "b"},) * 2,
+    ],
+)
+def test_nested_override_values(value, expected):
+    (jobs,) = launch(
+        make_config(),
+        instantiate,
+        {"+nested": value},
+        multirun=True,
+        version_base=None,
+    )
+    out = [OmegaConf.to_container(job.cfg)["nested"] for job in jobs]
+    assert out == (expected if isinstance(value, multirun) else [expected])
+
+
+@pytest.mark.parametrize("key", ["0", "true", "null", "1.5"])
+def test_dict_key_that_hydra_parses_as_non_string_raises(key):
+    with pytest.raises(ValueError, match="dict key"):
+        launch(make_config(), instantiate, {"+nested": {key: 1}}, version_base=None)

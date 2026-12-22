@@ -18,8 +18,11 @@ from typing import (
 
 from hydra import initialize
 from hydra._internal.callbacks import Callbacks
+from hydra._internal.grammar.utils import escape_special_characters
 from hydra.core.config_store import ConfigStore
 from hydra.core.global_hydra import GlobalHydra
+from hydra.core.override_parser.overrides_parser import OverridesParser
+from hydra.core.override_parser.types import Quote, QuotedString
 from hydra.core.plugins import Plugins
 from hydra.core.utils import JobReturn, run_job
 from hydra.types import HydraContext, RunMode
@@ -123,6 +126,35 @@ OverrideValues: TypeAlias = Union[
 OverrideDict: TypeAlias = Mapping[str, OverrideValues]
 
 
+def _to_override_key(key: Any) -> str:
+    """Format a dict key. Hydra's grammar escapes keys and cannot quote them."""
+    if not isinstance(key, str):
+        return str(key)
+    escaped = escape_special_characters(key)
+    [parsed] = OverridesParser.create().parse_overrides([f"k={{{escaped}:0}}"])
+    if key not in parsed.value():
+        raise ValueError(
+            f"Hydra cannot express the dict key {key!r} as a string in an override"
+        )
+    return escaped
+
+
+def _to_override_value(value: Any) -> str:
+    """Format a value that is nested in an override, following Hydra's grammar."""
+    if value is None:
+        return "null"
+    if isinstance(value, str):
+        return QuotedString(value, Quote.single).with_quotes()
+    if isinstance(value, (list, hydra_list)):
+        return "[" + ", ".join(_to_override_value(x) for x in value) + "]"
+    if isinstance(value, dict):
+        items = (
+            f"{_to_override_key(k)}:{_to_override_value(v)}" for k, v in value.items()
+        )
+        return "{" + ", ".join(items) + "}"
+    return str(value)
+
+
 def _process_dict_overrides(overrides: OverrideDict) -> list[str]:
     """Convert dict overrides to a list of Hydra CLI compatible args"""
     launch_overrides = []
@@ -135,8 +167,13 @@ def _process_dict_overrides(overrides: OverrideDict) -> list[str]:
             v,
             type_=(int, float, bool, str, dict, multirun, hydra_list),
         )
+        # strings are not quoted here, as they can use Hydra's override syntax
         if isinstance(v, multirun):
-            v = ",".join(str(item) for item in v)
+            v = ",".join(
+                str(x) if isinstance(x, str) else _to_override_value(x) for x in v
+            )
+        elif not isinstance(v, str):
+            v = _to_override_value(v)
 
         launch_overrides.append(f"{k}={v}")
     return launch_overrides
