@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 import dataclasses
 import sys
+from pathlib import Path
 from typing import Any, List, Optional
 
 import hypothesis.strategies as st
@@ -15,7 +16,7 @@ from pydantic.dataclasses import dataclass as pyd_dataclass
 from typing_extensions import Literal
 
 from hydra_zen import builds, get_target, instantiate, just, to_yaml
-from hydra_zen.third_party.pydantic import validates_with_pydantic
+from hydra_zen.third_party.pydantic import pydantic_parser, validates_with_pydantic
 
 if pydantic.__version__.startswith("1."):
     pytest.skip("These tests are for pydantic v2", allow_module_level=True)
@@ -182,3 +183,53 @@ def test_nested_base_models(via_yaml: bool):
         assert instantiate(OmegaConf.create(to_yaml(conf))) == navbar
     else:
         assert instantiate(conf) == navbar
+
+
+@pyd_dataclass
+class ParsedPydanticDataclass:
+    x: int = 1
+    y: List[int] = dataclasses.field(default_factory=list)
+
+
+def test_parser_on_pydantic_dataclass():
+    Conf = builds(ParsedPydanticDataclass, x="2")
+    out = instantiate(Conf, _target_wrapper_=pydantic_parser)
+    assert out == ParsedPydanticDataclass(x=2, y=[])
+
+
+def test_parser_validates_against_constructor_annotations():
+    class A:
+        size: tuple
+        root: Path
+
+        def __init__(self, size: int, root: str):
+            self.size = (size, size)
+            self.root = Path(root)
+            self.given_root = root
+
+    annotations = dict(A.__annotations__)
+    out = pydantic_parser(A)(size=3, root="a")
+
+    assert out.size == (3, 3)
+    assert out.given_root == "a"
+    assert A.__annotations__ == annotations
+
+
+def test_parser_on_dataclass_with_initvar():
+    @dataclasses.dataclass
+    class A:
+        x: dataclasses.InitVar[int]
+        y: int = 0
+
+        def __post_init__(self, x):
+            self.y = x
+
+    assert pydantic_parser(A)("3").y == 3
+
+
+def test_parser_keeps_kwargs_named_like_positional_only_parameter():
+    class A:
+        def __init__(self, a: int = 1, /, **kw: int):
+            self.given = (a, kw)
+
+    assert pydantic_parser(A)(a="1").given == (1, {"a": 1})

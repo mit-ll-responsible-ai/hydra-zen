@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Massachusetts Institute of Technology
 # SPDX-License-Identifier: MIT
 # pyright: reportUnnecessaryTypeIgnoreComment=false
+import dataclasses
 import functools
 import inspect
 from typing import Any, Callable, TypeVar, Union, cast
@@ -33,24 +34,39 @@ def _constructor_as_fn(cls: Any) -> Any:
     corrects that.
     """
 
-    @functools.wraps(cls)
+    sig = inspect.signature(cls)
+    defaults = {
+        p: v.default
+        for p, v in sig.parameters.items()
+        # a positional-only name can also be a key of `**kwargs`
+        if v.default is not v.empty and v.kind is not v.POSITIONAL_ONLY
+    }
+
+    # `updated=()`: `cls.__dict__` must not be copied, as it can define a
+    # `__signature__` descriptor (e.g. on pydantic dataclasses)
+    @functools.wraps(cls, updated=())
     def wrapper_function(*args, **kwargs):
+        # pydantic passes unspecified defaults along. The constructor must apply its
+        # own, as a signature can show a placeholder such as `<factory>`
+        kwargs = {
+            k: v for k, v in kwargs.items() if k not in defaults or v is not defaults[k]
+        }
         return cls(*args, **kwargs)
 
-    annotations = getattr(cls, "__annotations__", {})
-
-    # In a case like:
+    # The types are those of the constructor's parameters. In a case like:
     # class A:
     #   x: int
     #   def __init__(self, y: int): ...
     #
-    #  y will not be in __annotations__ but it should be in the signature,
-    #  so we add it to the annotations.
+    #  y will not be in cls.__annotations__ but it is in the signature.
+    annotations = {}
 
-    sig = inspect.signature(cls)
     for p, v in sig.parameters.items():
-        if p not in annotations:
-            annotations[p] = v.annotation
+        annotation = v.annotation
+        if isinstance(annotation, dataclasses.InitVar):
+            annotation = annotation.type
+        if annotation is not v.empty:
+            annotations[p] = annotation
     wrapper_function.__annotations__ = annotations
 
     return wrapper_function
