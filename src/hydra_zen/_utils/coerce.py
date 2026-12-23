@@ -153,7 +153,8 @@ def coerce_sequences(obj: _T) -> _T:
                 continue
         del _origin
 
-        if not isinstance(annotation, type):
+        # `tuple[int, int]` is an instance of `type` in Python 3.10
+        if not isinstance(annotation, type) or get_origin(annotation) is not None:
             # E.g. annotation = Tuple[int, int]
             # Tuple[int, int].__origin__ -> tuple
             caster = get_origin(annotation)
