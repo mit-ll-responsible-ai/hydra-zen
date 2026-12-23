@@ -132,7 +132,7 @@ def _to_override_key(key: Any) -> str:
         return str(key)
     escaped = escape_special_characters(key)
     [parsed] = OverridesParser.create().parse_overrides([f"k={{{escaped}:0}}"])
-    if key not in parsed.value():
+    if key not in cast(dict, parsed.value()):
         raise ValueError(
             f"Hydra cannot express the dict key {key!r} as a string in an override"
         )
