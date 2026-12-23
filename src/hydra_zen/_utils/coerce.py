@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import inspect
+import types
 from collections import deque
 from collections.abc import Sequence
 from functools import wraps
@@ -19,6 +20,9 @@ from typing import (
 import omegaconf
 from omegaconf import ListConfig
 from typing_extensions import TypeGuard
+
+# `A | None` has its own origin prior to Python 3.14
+_UNION_TYPES = (Union, getattr(types, "UnionType", Union))
 
 _T = TypeVar("_T", bound=Callable)
 
@@ -131,7 +135,7 @@ def coerce_sequences(obj: _T) -> _T:
 
         _origin = get_origin(annotation)
 
-        if _origin is not None and _origin is Union:
+        if _origin in _UNION_TYPES:
             # Check for Optional[A]
             _args = get_args(annotation)
             if len(_args) == 2:
@@ -149,7 +153,8 @@ def coerce_sequences(obj: _T) -> _T:
                 continue
         del _origin
 
-        if not isinstance(annotation, type):
+        # `tuple[int, int]` is an instance of `type` in Python 3.10
+        if not isinstance(annotation, type) or get_origin(annotation) is not None:
             # E.g. annotation = Tuple[int, int]
             # Tuple[int, int].__origin__ -> tuple
             caster = get_origin(annotation)

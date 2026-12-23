@@ -11,6 +11,7 @@ import pytest
 from hypothesis import assume, given
 
 from hydra_zen import builds, instantiate, just, make_config
+from hydra_zen._utils.coerce import coerce_sequences
 from hydra_zen.structured_configs._type_guards import safe_getattr
 from hydra_zen.typing import DataclassOptions as Dc
 from tests.custom_strategies import valid_builds_args
@@ -96,3 +97,21 @@ def test_safe_getattr_no_default():
         safe_getattr(conf, "x")
 
     assert safe_getattr(conf, "x", 1) == 1
+
+
+@pytest.mark.parametrize(
+    "annotation, value, expected",
+    [
+        (tuple | None, [1, 2], (1, 2)),
+        (None | tuple[int, int], [1, 2], (1, 2)),
+        (tuple | None, None, None),
+        (tuple | list, [1, 2], [1, 2]),
+        (int | tuple | None, [1, 2], [1, 2]),
+    ],
+)
+def test_coerce_sequences_pep604_union(annotation, value, expected):
+    def f(x):
+        return x
+
+    f.__annotations__ = {"x": annotation}
+    assert coerce_sequences(f)(value) == expected
