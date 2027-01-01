@@ -257,6 +257,51 @@ Now the configuration for either "experiment" can be specified by-name from the 
          port: 8080
 
 
+Replacing a nested target
+=========================
+
+When two experiments use different constructors, merging their fields can
+leave behind arguments that only the first target accepts. Put the alternatives
+in one config group and select the desired option in the defaults list.
+Here is a standalone example:
+
+.. code-block:: python
+
+    from hydra import compose, initialize
+    from hydra_zen import ZenStore, builds, make_config, instantiate
+
+    def original(split, other_param=False):
+        return split, other_param
+
+    def replacement(split, **kwargs):
+        return split, kwargs
+
+    store = ZenStore()
+    datasets = store(group="dataset/train")
+    datasets(builds(original, split="train", other_param=True), name="original")
+    datasets(builds(replacement, split="train"), name="replacement")
+    store(
+        make_config(
+            dataset=dict(train=None),
+            hydra_defaults=["_self_", {"dataset/train": "original"}],
+        ),
+        name="example",
+    )
+    store.add_to_hydra_store()
+    with initialize(version_base=None, config_path=None):
+        cfg = compose(config_name="example", overrides=["dataset/train=replacement"])
+        assert instantiate(cfg.dataset.train) == ("train", {})
+        cfg = compose(config_name="example", overrides=[
+            "dataset/train=replacement", "+dataset.train.batch_size=32"
+        ])
+        assert instantiate(cfg.dataset.train) == ("train", {"batch_size": 32})
+
+Selecting ``replacement`` leaves out ``other_param``. The constructor's
+``**kwargs`` accepts extra arguments at call time, but does not declare
+arbitrary fields in a structured config. Use Hydra's ``+`` syntax to add
+a field that is absent from the selected option.
+
+
 Footnotes
 =========
 .. [1] This closely mirrors Hydra's  `Configuring Experiments <https://hydra.cc/docs/patterns/configuring_experiments/>`_ guide, which describes a YAML-based solution to the same problem. In contrast to this, we emphasis a dataclass-based approach that leverages hydra-zen's enhanced functionality.
